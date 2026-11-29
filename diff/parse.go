@@ -649,6 +649,7 @@ type HunksReader struct {
 func (r *HunksReader) ReadHunk() (*Hunk, error) {
 	r.hunk = nil
 	lastLineFromOrig := true
+	var origLinesRead, newLinesRead int32
 	var line []byte
 	var err error
 	for {
@@ -699,9 +700,10 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 		} else {
 			// Read hunk body line.
 
-			// If the line starts with `---` and the next one with `+++` we're
-			// looking at a non-extended file header and need to abort.
-			if bytes.HasPrefix(line, []byte("---")) {
+			// Once both ranges are complete, a ---/+++ pair followed by a hunk
+			// header can start another file. Before then, the pair can be data.
+			if origLinesRead >= r.hunk.OrigLines && newLinesRead >= r.hunk.NewLines &&
+				bytes.HasPrefix(line, []byte("---")) {
 				ok, err := r.reader.nextLineStartsWith("+++")
 				if err != nil {
 					return r.hunk, err
@@ -754,6 +756,15 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 
 			if len(line) > 0 {
 				lastLineFromOrig = line[0] == '-'
+				switch line[0] {
+				case '-':
+					origLinesRead++
+				case '+':
+					newLinesRead++
+				case ' ':
+					origLinesRead++
+					newLinesRead++
+				}
 			}
 
 			r.hunk.Body = append(r.hunk.Body, line...)
