@@ -756,15 +756,16 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 
 			if len(line) > 0 {
 				lastLineFromOrig = line[0] == '-'
-				switch line[0] {
-				case '-':
-					origLinesRead++
-				case '+':
-					newLinesRead++
-				case ' ':
-					origLinesRead++
-					newLinesRead++
-				}
+			}
+			// An empty line may be context whose leading space was stripped.
+			switch {
+			case len(line) == 0 || line[0] == ' ':
+				origLinesRead++
+				newLinesRead++
+			case line[0] == '-':
+				origLinesRead++
+			case line[0] == '+':
+				newLinesRead++
 			}
 
 			r.hunk.Body = append(r.hunk.Body, line...)
