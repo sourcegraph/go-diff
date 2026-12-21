@@ -715,10 +715,16 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 		} else {
 			// Read hunk body line.
 
+			complete := origLinesRead >= r.hunk.OrigLines && newLinesRead >= r.hunk.NewLines
+			// The signature separator in git format-patch output is also a
+			// valid deletion of "- " while the hunk is still in progress.
+			if complete && bytes.Equal(bytes.TrimSuffix(line, []byte("\r")), []byte("-- ")) {
+				return r.hunk, &ParseError{r.line, r.offset, &ErrBadHunkLine{Line: line}}
+			}
+
 			// Once both ranges are complete, a ---/+++ pair followed by a hunk
 			// header can start another file. Before then, the pair can be data.
-			if origLinesRead >= r.hunk.OrigLines && newLinesRead >= r.hunk.NewLines &&
-				bytes.HasPrefix(line, []byte("---")) {
+			if complete && bytes.HasPrefix(line, []byte("---")) {
 				ok, err := r.reader.nextLineStartsWith("+++")
 				if err != nil {
 					return r.hunk, err
