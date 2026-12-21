@@ -4,6 +4,39 @@ import (
 	"testing"
 )
 
+func TestParseMultiFileDiffHunkLinesResemblingFileHeaders(t *testing.T) {
+	const input = `--- a/first
++++ b/first
+@@ -1 +1 @@
+--- removed text
++++ added text
+@@ -3 +3 @@
+-before
++after
+--- a/second
++++ b/second
+@@ -1 +1 @@
+-other
++change
+`
+	files, err := ParseMultiFileDiff([]byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(files))
+	}
+	if len(files[0].Hunks) != 2 {
+		t.Fatalf("expected first file to have 2 hunks, got %d", len(files[0].Hunks))
+	}
+	if got, want := string(files[0].Hunks[0].Body), "--- removed text\n+++ added text\n"; got != want {
+		t.Errorf("first hunk body = %q, want %q", got, want)
+	}
+	if files[1].OrigName != "a/second" || files[1].NewName != "b/second" || len(files[1].Hunks) != 1 {
+		t.Errorf("expected the real second file and its hunk, got %+v", files[1])
+	}
+}
+
 func TestReadQuotedFilename_Success(t *testing.T) {
 	tests := []struct {
 		input, value, remainder string
