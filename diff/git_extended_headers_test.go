@@ -68,3 +68,29 @@ func TestMalformedGitExtendedHeadersStillReturnOriginalParseError(t *testing.T) 
 		t.Errorf("extended headers changed:\nwant: %q\n got: %q", wantExtended, fd.Extended)
 	}
 }
+
+func TestParseFileDiffWithoutPrefixWithSpaces(t *testing.T) {
+	for _, op := range []string{"rename", "copy"} {
+		t.Run(op, func(t *testing.T) {
+			const oldName, newName = "docs/first draft.txt", "docs/final draft.txt"
+			input := []byte("diff --git " + oldName + " " + newName + "\n" +
+				"similarity index 100%\n" +
+				op + " from " + oldName + "\n" +
+				op + " to " + newName + "\n")
+			fd, err := ParseFileDiff(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fd.OrigName != oldName || fd.NewName != newName {
+				t.Errorf("got names %q -> %q, want %q -> %q", fd.OrigName, fd.NewName, oldName, newName)
+			}
+			printed, err := PrintFileDiff(fd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(printed, input) {
+				t.Errorf("printed %q, want %q", printed, input)
+			}
+		})
+	}
+}
