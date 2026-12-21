@@ -558,6 +558,21 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 	if success && (isCopy || isRename) && fd.OrigName == "" && fd.NewName == "" {
 		diffArgs := headers[0].value()
 
+		// With --no-prefix, the from/to names already match the entire
+		// argument list. Check this before assuming a two-byte prefix.
+		pair := gitRenameHeaderPair
+		if isCopy {
+			pair = gitCopyHeaderPair
+		}
+		if from, to, ok := headers.pairIndices(pair); ok {
+			orig := strings.TrimSuffix(headers[from].value(), "\r")
+			next := strings.TrimSuffix(headers[to].value(), "\r")
+			if strings.TrimSuffix(diffArgs, "\r") == orig+" "+next {
+				fd.OrigName, fd.NewName = orig, next
+				return true
+			}
+		}
+
 		tryReconstruct := func(header gitExtendedHeader, whichFile int, result *string) {
 			rawFilename := header.value()
 			rawFilename = strings.TrimSuffix(rawFilename, "\r")
