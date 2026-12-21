@@ -70,27 +70,39 @@ func TestMalformedGitExtendedHeadersStillReturnOriginalParseError(t *testing.T) 
 }
 
 func TestParseFileDiffWithoutPrefixWithSpaces(t *testing.T) {
-	for _, op := range []string{"rename", "copy"} {
-		t.Run(op, func(t *testing.T) {
-			const oldName, newName = "docs/first draft.txt", "docs/final draft.txt"
-			input := []byte("diff --git " + oldName + " " + newName + "\n" +
-				"similarity index 100%\n" +
-				op + " from " + oldName + "\n" +
-				op + " to " + newName + "\n")
-			fd, err := ParseFileDiff(input)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if fd.OrigName != oldName || fd.NewName != newName {
-				t.Errorf("got names %q -> %q, want %q -> %q", fd.OrigName, fd.NewName, oldName, newName)
-			}
-			printed, err := PrintFileDiff(fd)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(printed, input) {
-				t.Errorf("printed %q, want %q", printed, input)
-			}
-		})
+	tests := []struct {
+		name             string
+		oldName, newName string
+		modeHeaders      string
+	}{
+		{name: "multi-letter directory", oldName: "docs/first draft.txt", newName: "docs/final draft.txt"},
+		// The leading "a/" and "b/" look like Git prefixes but are part of the paths.
+		{name: "one-letter directory", oldName: "a/x y.txt", newName: "b/x z.txt"},
+		{name: "mode change", oldName: "m/old name.sh", newName: "m/new name.sh", modeHeaders: "old mode 100644\nnew mode 100755\n"},
+	}
+	for _, test := range tests {
+		for _, op := range []string{"rename", "copy"} {
+			t.Run(test.name+"/"+op, func(t *testing.T) {
+				input := []byte("diff --git " + test.oldName + " " + test.newName + "\n" +
+					test.modeHeaders +
+					"similarity index 100%\n" +
+					op + " from " + test.oldName + "\n" +
+					op + " to " + test.newName + "\n")
+				fd, err := ParseFileDiff(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if fd.OrigName != test.oldName || fd.NewName != test.newName {
+					t.Errorf("got names %q -> %q, want %q -> %q", fd.OrigName, fd.NewName, test.oldName, test.newName)
+				}
+				printed, err := PrintFileDiff(fd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(printed, input) {
+					t.Errorf("printed %q, want %q", printed, input)
+				}
+			})
+		}
 	}
 }
