@@ -1,6 +1,8 @@
 package diff
 
 import (
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -146,5 +148,29 @@ func TestParseFileDiff_ShortAmbiguousDiffGitArgs(t *testing.T) {
 	}
 	if fileDiff.OrigName != "" || fileDiff.NewName != "/dev/null" {
 		t.Errorf("ParseFileDiff: expected empty original name and /dev/null new name, got %q and %q", fileDiff.OrigName, fileDiff.NewName)
+	}
+}
+
+func TestFormatPatchSignature(t *testing.T) {
+	for _, end := range []string{"\n", "\r\n"} {
+		// The first "-- " is a deletion. The second introduces Git's signature.
+		body := "-- " + end + "+first" + end
+		input := "--- a/example" + end + "+++ b/example" + end + "@@ -1 +1 @@" + end +
+			body + "-- " + end + "2.56.1" + end
+		r := NewMultiFileDiffReaderOptions(strings.NewReader(input), ParseOptions{KeepCR: true})
+		fd, _, err := r.ReadFileWithTrailingContent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(fd.Hunks) != 1 || string(fd.Hunks[0].Body) != body {
+			t.Fatalf("expected a single hunk with body %q, got %+v", body, fd.Hunks)
+		}
+		if got := fd.Stat(); got != (Stat{Changed: 1}) {
+			t.Fatalf("signature affected diff stats: %+v", got)
+		}
+		_, trailing, err := r.ReadFileWithTrailingContent()
+		if err != io.EOF || trailing != "-- "+end+"2.56.1"+strings.TrimSuffix(end, "\n") {
+			t.Fatalf("unexpected signature %q, error %v", trailing, err)
+		}
 	}
 }
