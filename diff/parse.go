@@ -521,14 +521,21 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 		return false
 	}
 
-	isCopy := (lineCount == 4 && headers.hasPairAt(2, gitCopyHeaderPair)) ||
-		(lineCount == 6 && headers.hasPairAt(2, gitCopyHeaderPair) && headers.hasKind(5, gitExtendedHeaderBinaryFiles)) ||
-		(lineCount == 6 && headers.hasPairAt(1, gitModeHeaderPair) && headers.hasPairAt(4, gitCopyHeaderPair))
+	// endsAfter reports whether the first n headers are followed by nothing, or
+	// only by a binary change, with or without an index line before it.
+	endsAfter := func(n int) bool {
+		return lineCount == n ||
+			lineCount == n+1 && headers.hasKind(n, gitExtendedHeaderBinaryFiles) ||
+			lineCount == n+2 && headers.hasKind(n+1, gitExtendedHeaderBinaryFiles) ||
+			lineCount > n+2 && headers.hasKind(n+1, gitExtendedHeaderBinaryPatch)
+	}
+	hasModePair := headers.hasPairAt(1, gitModeHeaderPair)
 
-	isRename := (lineCount == 4 && headers.hasPairAt(2, gitRenameHeaderPair)) ||
-		(lineCount == 5 && headers.hasPairAt(2, gitRenameHeaderPair) && headers.hasKind(4, gitExtendedHeaderBinaryFiles)) ||
-		(lineCount == 6 && headers.hasPairAt(2, gitRenameHeaderPair) && headers.hasKind(5, gitExtendedHeaderBinaryFiles)) ||
-		(lineCount == 6 && headers.hasPairAt(1, gitModeHeaderPair) && headers.hasPairAt(4, gitRenameHeaderPair))
+	isCopy := headers.hasPairAt(2, gitCopyHeaderPair) && endsAfter(4) ||
+		hasModePair && headers.hasPairAt(4, gitCopyHeaderPair) && endsAfter(6)
+
+	isRename := headers.hasPairAt(2, gitRenameHeaderPair) && endsAfter(4) ||
+		hasModePair && headers.hasPairAt(4, gitRenameHeaderPair) && endsAfter(6)
 
 	isDeletedFile := (lineCount == 3 || lineCount == 4 && headers.hasKind(3, gitExtendedHeaderBinaryFiles) || lineCount > 4 && headers.hasKind(3, gitExtendedHeaderBinaryPatch)) &&
 		headers.hasKind(1, gitExtendedHeaderDeletedFileMode)
@@ -536,7 +543,7 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 	isNewFile := (lineCount == 3 || lineCount == 4 && headers.hasKind(3, gitExtendedHeaderBinaryFiles) || lineCount > 4 && headers.hasKind(3, gitExtendedHeaderBinaryPatch)) &&
 		headers.hasKind(1, gitExtendedHeaderNewFileMode)
 
-	isModeChange := lineCount == 3 && headers.hasPairAt(1, gitModeHeaderPair)
+	isModeChange := hasModePair && endsAfter(3)
 
 	isBinaryPatch := lineCount == 3 && headers.hasKind(2, gitExtendedHeaderBinaryFiles) || lineCount > 3 && headers.hasKind(2, gitExtendedHeaderBinaryPatch)
 

@@ -106,3 +106,58 @@ func TestParseFileDiffWithoutPrefixWithSpaces(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMultiFileDiffBinaryWithRenameOrModeChange(t *testing.T) {
+	const (
+		mode     = "old mode 100644\nnew mode 100755\n"
+		textFile = "diff --git a/z.txt b/z.txt\nindex b680253..00989b9 100644\n--- a/z.txt\n+++ b/z.txt\n@@ -1,1 +1,2 @@\n z\n+q\n"
+	)
+	headers := []struct {
+		name, newName, headers string
+	}{
+		{"mode", "b/a.dat", mode},
+		{"rename", "b/b.dat", "similarity index 95%\nrename from a.dat\nrename to b.dat\n"},
+		{"mode and rename", "b/b.dat", mode + "similarity index 95%\nrename from a.dat\nrename to b.dat\n"},
+		{"copy", "b/b.dat", "similarity index 95%\ncopy from a.dat\ncopy to b.dat\n"},
+		{"mode and copy", "b/b.dat", mode + "similarity index 95%\ncopy from a.dat\ncopy to b.dat\n"},
+	}
+	for _, h := range headers {
+		binary := "diff --git a/a.dat " + h.newName + "\n" + h.headers + "index 8e14b49..31b5790\n"
+		for kind, change := range map[string]string{
+			"files": "Binary files a/a.dat and " + h.newName + " differ\n",
+			"patch": "GIT binary patch\ndelta 9\nQcmcb?a+7641QTN*021*7761SM\n\ndelta 7\nOcmcb~a)V_<1QP%a7y`rq\n\n",
+		} {
+			want := [2]string{"a/a.dat", h.newName}
+			text := [2]string{"a/z.txt", "b/z.txt"}
+			for _, test := range []struct {
+				position, input string
+				want            [][2]string
+			}{
+				{"only", binary + change, [][2]string{want}},
+				{"last", textFile + binary + change, [][2]string{text, want}},
+				{"first", binary + change + textFile, [][2]string{want, text}},
+			} {
+				t.Run(h.name+"/"+kind+"/"+test.position, func(t *testing.T) {
+					fds, err := ParseMultiFileDiff([]byte(test.input))
+					if err != nil {
+						t.Fatal(err)
+					}
+					var got [][2]string
+					for _, fd := range fds {
+						got = append(got, [2]string{fd.OrigName, fd.NewName})
+					}
+					if !reflect.DeepEqual(got, test.want) {
+						t.Errorf("got names %q, want %q", got, test.want)
+					}
+					printed, err := PrintMultiFileDiff(fds)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if string(printed) != test.input {
+						t.Errorf("printed %q, want %q", printed, test.input)
+					}
+				})
+			}
+		}
+	}
+}
