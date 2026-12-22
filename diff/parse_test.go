@@ -2,6 +2,7 @@ package diff
 
 import (
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -172,5 +173,69 @@ func TestFormatPatchSignature(t *testing.T) {
 		if err != io.EOF || trailing != "-- "+end+"2.56.1"+strings.TrimSuffix(end, "\n") {
 			t.Fatalf("unexpected signature %q, error %v", trailing, err)
 		}
+	}
+}
+
+func TestBlankLineAfterCompletedHunk(t *testing.T) {
+	for _, end := range []string{"\n", "\r\n"} {
+		input := "commit 2222222" + end +
+			"diff --git a/nonl.txt b/nonl.txt" + end +
+			"--- a/nonl.txt" + end +
+			"+++ b/nonl.txt" + end +
+			"@@ -1 +1 @@" + end +
+			"-one" + end +
+			`\ No newline at end of file` + end +
+			"+two" + end +
+			`\ No newline at end of file` + end +
+			end +
+			"commit 1111111" + end +
+			"diff --git a/ctx.txt b/ctx.txt" + end +
+			"--- a/ctx.txt" + end +
+			"+++ b/ctx.txt" + end +
+			"@@ -1,2 +1,2 @@" + end +
+			"-a" + end +
+			"+b" + end +
+			end +
+			end
+
+		fds, err := ParseMultiFileDiff([]byte(input))
+		if err != nil {
+			t.Fatalf("ParseMultiFileDiff: %v", err)
+		}
+		if len(fds) != 2 {
+			t.Fatalf("expected 2 files, got %d", len(fds))
+		}
+		if got, want := string(fds[0].Hunks[0].Body), "-one\n+two"; got != want {
+			t.Errorf("first hunk body = %q, want %q", got, want)
+		}
+		if got, want := string(fds[1].Hunks[0].Body), "-a\n+b\n\n"; got != want {
+			t.Errorf("second hunk body = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestBlankLineAfterCompletedHunkKeepsParsing(t *testing.T) {
+	tests := []struct {
+		name, input string
+		want        []string
+	}{
+		{"at the end", "@@ -1 +1 @@\n-a\n+b\n\n", []string{"-a\n+b\n"}},
+		{"before another hunk", "@@ -1 +1 @@\n-a\n+b\n\n@@ -5 +5 @@\n-c\n+d\n", []string{"-a\n+b\n", "-c\n+d\n"}},
+		{"counts in the header are too small", "@@ -1 +1 @@\n-a\n+b\n\n c\n", []string{"-a\n+b\n\n c\n"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			hunks, err := ParseHunks([]byte(test.input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, hunk := range hunks {
+				got = append(got, string(hunk.Body))
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+		})
 	}
 }

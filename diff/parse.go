@@ -665,6 +665,7 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 	r.hunk = nil
 	lastLineFromOrig := true
 	var origLinesRead, newLinesRead int32
+	var blankLines int // read after both ranges were complete
 	var line []byte
 	var err error
 	for {
@@ -773,6 +774,16 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 					}
 				}
 				continue
+			}
+
+			// A blank line after both ranges are complete can be the separator
+			// between commits in git log -p. Keep it only if more of the hunk follows.
+			if complete && len(line) == 0 {
+				blankLines++
+				continue
+			}
+			for ; blankLines > 0; blankLines-- {
+				r.hunk.Body = append(r.hunk.Body, '\n')
 			}
 
 			if len(line) > 0 {
