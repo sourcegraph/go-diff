@@ -154,6 +154,21 @@ func TestParseFileDiff_ShortAmbiguousDiffGitArgs(t *testing.T) {
 	}
 }
 
+func TestInvalidNoNewlineMarker(t *testing.T) {
+	const header = "--- a/f\n+++ b/f\n@@ -1 +1 @@\n"
+	const marker = "\\ No newline at end of file\n"
+	for _, body := range []string{marker, "-a\n" + marker + marker, "-a\n" + marker + "+b\n" + strings.Repeat(marker, 4)} {
+		if _, err := ParseMultiFileDiff([]byte(header + body)); err == nil {
+			t.Errorf("accepted misplaced marker in %q", body)
+		}
+	}
+	for _, offset := range []int32{-1, 4} {
+		if _, err := PrintHunks([]*Hunk{{Body: []byte("-a\n"), OrigNoNewlineAt: offset}}); err == nil {
+			t.Errorf("accepted invalid offset %d", offset)
+		}
+	}
+}
+
 func TestMetadataPatchSignature(t *testing.T) {
 	const patch = "diff --git a/f b/f\nold mode 100644\nnew mode 100755\n"
 	r := NewMultiFileDiffReader(strings.NewReader(patch + "-- \n2.55.0\n"))

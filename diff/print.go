@@ -158,6 +158,9 @@ func appendFileName(line []byte, filename string) []byte {
 
 func (p *printer) hunks(hunks []*Hunk) error {
 	for _, hunk := range hunks {
+		if at := hunk.OrigNoNewlineAt; at < 0 || int(at) > len(hunk.Body) {
+			return fmt.Errorf("invalid OrigNoNewlineAt %d for hunk of length %d", at, len(hunk.Body))
+		}
 		// Equivalent to fmt.Sprintf(hunkHeader, ...) plus the section.
 		p.line = append(p.line[:0], "@@ -"...)
 		p.line = strconv.AppendInt(p.line, int64(hunk.OrigStartLine), 10)

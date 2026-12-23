@@ -509,7 +509,7 @@ func (r *HunksReader) atFileBoundary(line []byte, complete bool) (bool, error) {
 // returns error io.EOF.
 func (r *HunksReader) ReadHunk() (*Hunk, error) {
 	r.hunk = nil
-	lastLineFromOrig := true
+	var lastPrefix byte
 	var origLinesRead, newLinesRead int32
 	var blankLines int // read after both ranges were complete
 	for {
@@ -561,22 +561,23 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 			}
 			r.reader.consume()
 			if bytes.Equal(bytes.TrimSuffix(line, []byte("\r")), []byte(noNewlineMessage)) {
-				if lastLineFromOrig {
-					// Retain the newline in the body (otherwise the
-					// diff line would be like "-a+b", where "+b" is
-					// the the next line of the new file, which is not
-					// validly formatted) but record that the orig had
-					// no newline.
+				switch lastPrefix {
+				case '-':
+					// Keep the separator between the old and new lines.
 					r.hunk.OrigNoNewlineAt = int32(len(r.hunk.Body))
-				} else {
-					// Remove previous line's newline.
-					if len(r.hunk.Body) != 0 {
-						r.hunk.Body = r.hunk.Body[:len(r.hunk.Body)-1]
-					}
+				case '+', ' ':
+					r.hunk.Body = r.hunk.Body[:len(r.hunk.Body)-1]
+				default:
+					return nil, r.reader.parseError(errors.New("misplaced no-newline marker"))
 				}
+				lastPrefix = 0
 				continue
 			}
 
+			lastPrefix = 0
+			if len(line) > 0 {
+				lastPrefix = line[0]
+			}
 			// A blank line after both ranges are complete can be the separator
 			// between commits in git log -p. Keep it only if more of the hunk follows.
 			if complete && len(line) == 0 {
@@ -587,17 +588,14 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 				r.hunk.Body = append(r.hunk.Body, '\n')
 			}
 
-			if len(line) > 0 {
-				lastLineFromOrig = line[0] == '-'
-			}
 			// An empty line may be context whose leading space was stripped.
-			switch {
-			case len(line) == 0 || line[0] == ' ':
+			switch lastPrefix {
+			case 0, ' ':
 				origLinesRead++
 				newLinesRead++
-			case line[0] == '-':
+			case '-':
 				origLinesRead++
-			case line[0] == '+':
+			case '+':
 				newLinesRead++
 			}
 
