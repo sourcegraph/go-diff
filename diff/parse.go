@@ -873,17 +873,17 @@ func normalizeHeader(header string) (string, string, error) {
 // reported.
 func (r *HunksReader) ReadAllHunks() ([]*Hunk, error) {
 	var hunks []*Hunk
-	linesRead := int32(0)
+	start := r.line
 	for {
+		// Separators and no-newline markers count even when omitted from Body.
+		position := r.line - start + 1
 		hunk, err := r.ReadHunk()
 		if err == io.EOF {
 			return hunks, nil
 		}
 		if hunk != nil {
-			linesRead++ // account for the hunk header line
-			hunk.StartPosition = linesRead
+			hunk.StartPosition = int32(position)
 			hunks = append(hunks, hunk)
-			linesRead += int32(bytes.Count(hunk.Body, []byte{'\n'}))
 		}
 		if err != nil {
 			return hunks, err

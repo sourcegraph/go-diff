@@ -214,6 +214,16 @@ func TestBlankLineAfterCompletedHunk(t *testing.T) {
 	}
 }
 
+func TestHunkPositionIncludesSeparators(t *testing.T) {
+	hunks, err := ParseHunks([]byte("@@ -1 +1 @@\n-a\n+b\n\n@@ -5 +5 @@\n-c\n+d\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hunks) != 2 || hunks[1].StartPosition != 5 {
+		t.Fatalf("expected second hunk at line 5, got %+v", hunks)
+	}
+}
+
 func TestBlankLineAfterCompletedHunkKeepsParsing(t *testing.T) {
 	tests := []struct {
 		name, input string
