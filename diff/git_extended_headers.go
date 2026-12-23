@@ -12,6 +12,8 @@ const (
 	gitExtendedHeaderRenameTo        = "rename to "
 	gitExtendedHeaderCopyFrom        = "copy from "
 	gitExtendedHeaderCopyTo          = "copy to "
+	gitExtendedHeaderSimilarity      = "similarity index "
+	gitExtendedHeaderDissimilarity   = "dissimilarity index "
 	gitExtendedHeaderIndex           = "index "
 	gitExtendedHeaderBinaryFiles     = "Binary files "
 	gitExtendedHeaderBinaryPatch     = "GIT binary patch"
@@ -27,6 +29,8 @@ var knownGitExtendedHeaderKinds = [...]string{
 	gitExtendedHeaderRenameTo,
 	gitExtendedHeaderCopyFrom,
 	gitExtendedHeaderCopyTo,
+	gitExtendedHeaderSimilarity,
+	gitExtendedHeaderDissimilarity,
 	gitExtendedHeaderIndex,
 	gitExtendedHeaderBinaryFiles,
 	gitExtendedHeaderBinaryPatch,
@@ -44,7 +48,11 @@ func (h gitExtendedHeader) value() string {
 type gitExtendedHeaders []gitExtendedHeader
 
 func parseGitExtendedHeaders(raw []string) (gitExtendedHeaders, bool) {
-	if len(raw) == 0 || !strings.HasPrefix(raw[0], gitExtendedHeaderDiff) {
+	// A git log preamble belongs to Extended but isn't part of the patch.
+	for len(raw) > 0 && !strings.HasPrefix(raw[0], gitExtendedHeaderDiff) {
+		raw = raw[1:]
+	}
+	if len(raw) == 0 {
 		return nil, false
 	}
 
@@ -78,6 +86,11 @@ func (h gitExtendedHeaders) hasKind(index int, kind string) bool {
 
 func (h gitExtendedHeaders) hasPairAt(index int, pair gitExtendedHeaderPair) bool {
 	return h.hasKind(index, pair.from) && h.hasKind(index+1, pair.to)
+}
+
+func (h gitExtendedHeaders) hasBinaryChange() bool {
+	return len(h) == 1 && h.hasKind(0, gitExtendedHeaderBinaryFiles) ||
+		len(h) > 1 && h.hasKind(0, gitExtendedHeaderBinaryPatch)
 }
 
 func (h gitExtendedHeaders) pairIndices(pair gitExtendedHeaderPair) (from, to int, ok bool) {

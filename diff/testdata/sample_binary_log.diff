@@ -1,0 +1,11 @@
+commit 5203a6327da1dbf9decebec8899deec5475d3447
+Author: Example <example@example.org>
+Date:   Thu Jan 1 12:00:00 2026 +0000
+
+    Rewrite binary
+
+diff --git a/old name b/old name
+old mode 100644
+new mode 100755
+index 06d7405..c38cd8c
+Binary files a/old name and b/old name differ

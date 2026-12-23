@@ -93,6 +93,7 @@ func TestParseDiffGitArgs_Success(t *testing.T) {
 		{input: `"aaa" "bbb"`, first: "aaa", second: "bbb"},
 		{input: `1/a 2/z`, first: "1/a", second: "2/z"},
 		{input: `1/hello world 2/hello world`, first: "1/hello world", second: "2/hello world"},
+		{input: `old/hello world new/hello world`, first: "old/hello world", second: "new/hello world"},
 		{input: `"new\nline" and spaces`, first: "new\nline", second: "and spaces"},
 		{input: `a/existing file with spaces "b/new, complicated\nfilen\303\270me"`, first: "a/existing file with spaces", second: "b/new, complicated\nfilen\303\270me"},
 	}

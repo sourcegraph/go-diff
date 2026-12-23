@@ -106,6 +106,27 @@ func TestParseFileDiffWithoutPrefixWithSpaces(t *testing.T) {
 	}
 }
 
+func TestBinaryGitLog(t *testing.T) {
+	const entry = "commit 1234567\n\n    edit\n\ndiff --git a/f b/f\nindex 123..456 100644\nBinary files a/f and b/f differ\n"
+	input := []byte(entry + "\n" + entry)
+	files, err := ParseMultiFileDiff(input)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("got %d files, err %v", len(files), err)
+	}
+	for _, fd := range files {
+		if fd.OrigName != "a/f" || fd.NewName != "b/f" || fd.Extended[0] != "commit 1234567" {
+			t.Fatalf("unexpected file: %+v", fd)
+		}
+		rev, err := ReverseFileDiff(fd)
+		if err != nil || rev.Extended[5] != "index 456..123 100644" {
+			t.Fatalf("reverse: %+v, err %v", rev, err)
+		}
+	}
+	if got, err := PrintMultiFileDiff(files); err != nil || !bytes.Equal(got, input) {
+		t.Fatalf("printed %q, err %v", got, err)
+	}
+}
+
 func TestParseMultiFileDiffBinaryWithRenameOrModeChange(t *testing.T) {
 	const (
 		mode     = "old mode 100644\nnew mode 100755\n"
@@ -115,6 +136,8 @@ func TestParseMultiFileDiffBinaryWithRenameOrModeChange(t *testing.T) {
 		name, newName, headers string
 	}{
 		{"mode", "b/a.dat", mode},
+		{"rewrite", "b/a.dat", "dissimilarity index 100%\n"},
+		{"mode and rewrite", "b/a.dat", mode + "dissimilarity index 100%\n"},
 		{"rename", "b/b.dat", "similarity index 95%\nrename from a.dat\nrename to b.dat\n"},
 		{"mode and rename", "b/b.dat", mode + "similarity index 95%\nrename from a.dat\nrename to b.dat\n"},
 		{"copy", "b/b.dat", "similarity index 95%\ncopy from a.dat\ncopy to b.dat\n"},

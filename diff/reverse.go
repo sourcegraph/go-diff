@@ -46,8 +46,8 @@ func reverseExtendedHeaders(headers []string, origName, newName string) ([]strin
 	if !ok {
 		return headers, nil
 	}
-	reversed := make([]string, len(headers))
-	copy(reversed, headers)
+	result := append([]string(nil), headers...)
+	reversed := result[len(headers)-len(parsed):]
 	reversed[0] = reverseDiffGitHeader(reversed[0], origName, newName)
 	for i, header := range parsed {
 		switch header.kind {
@@ -64,7 +64,7 @@ func reverseExtendedHeaders(headers []string, origName, newName string) ([]strin
 	swapHeaderValues(reversed, parsed, gitModeHeaderPair)
 	swapHeaderValues(reversed, parsed, gitRenameHeaderPair)
 	reverseBinaryPatchSections(reversed)
-	return reversed, nil
+	return result, nil
 }
 
 // reverseBinaryPatchSections swaps the two encoded sections of a GIT binary

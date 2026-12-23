@@ -332,7 +332,8 @@ func (r *FileDiffReader) readOneFileHeader(prefix []byte) (filename string, time
 	if hasTab {
 		tsText = strings.TrimSpace(tsText)
 	} else {
-		filename = strings.TrimSpace(filename)
+		// Git can emit Unicode whitespace literally with core.quotePath=false.
+		filename = strings.Trim(filename, " \r")
 	}
 	if tsText != "" {
 		var ts time.Time
@@ -365,7 +366,7 @@ func (e OverflowError) Error() string {
 // mode <mode>", "rename from <path>", etc.).
 func (r *FileDiffReader) ReadExtendedHeaders() ([]string, error) {
 	var xheaders []string
-	firstLine := true
+	sawGitDiff := false
 	for {
 		var line []byte
 		if r.fileHeaderLine == nil {
@@ -381,13 +382,11 @@ func (r *FileDiffReader) ReadExtendedHeaders() ([]string, error) {
 			r.fileHeaderLine = nil
 		}
 
-		if bytes.HasPrefix(line, []byte(gitExtendedHeaderDiff)) {
-			if firstLine {
-				firstLine = false
-			} else {
-				return xheaders, OverflowError(line)
-			}
+		isGitDiff := bytes.HasPrefix(line, []byte(gitExtendedHeaderDiff))
+		if sawGitDiff && (isGitDiff || bytes.HasPrefix(line, []byte("commit "))) {
+			return xheaders, OverflowError(line)
 		}
+		sawGitDiff = sawGitDiff || isGitDiff
 		if bytes.HasPrefix(line, []byte("--- ")) {
 			// We've reached the file header.
 			r.fileHeaderLine = line // pass to readOneFileHeader (see fileHeaderLine field doc)
@@ -468,13 +467,11 @@ func parseDiffGitArgs(diffArgs string) (string, string, bool) {
 		second := diffArgs[length/2+1:]
 
 		// If the two strings could be equal, based on length, proceed.
-		if length%2 == 1 {
-			// If the name minus the a/ b/ prefixes is equal, proceed.
-			if len(first) >= 3 && first[1] == '/' && first[1:] == second[1:] {
-				return first, second, true
-			}
-			// If the names don't have the a/ and b/ prefixes and they're equal, proceed.
-			if !(strings.HasPrefix(first, "a/") && strings.HasPrefix(second, "b/")) && first == second {
+		if length%2 == 1 && diffArgs[length/2] == ' ' {
+			// Allow custom prefixes such as old/ and new/ as well as --no-prefix.
+			_, orig, hasOrig := strings.Cut(first, "/")
+			_, next, hasNext := strings.Cut(second, "/")
+			if first == second || hasOrig && hasNext && orig == next {
 				return first, second, true
 			}
 		}
@@ -515,43 +512,51 @@ func parseDiffGitArgs(diffArgs string) (string, string, bool) {
 // handleEmpty detects when FileDiff was an empty diff and will not have any hunks
 // that follow. It updates fd fields from the parsed extended headers.
 func handleEmpty(fd *FileDiff) (wasEmpty bool) {
-	lineCount := len(fd.Extended)
 	headers, ok := parseGitExtendedHeaders(fd.Extended)
 	if !ok {
 		return false
 	}
 
-	// endsAfter reports whether the first n headers are followed by nothing, or
-	// only by a binary change, with or without an index line before it.
-	endsAfter := func(n int) bool {
-		if lineCount == n {
-			return true
-		}
-		if headers.hasKind(n, gitExtendedHeaderIndex) {
-			n++
-		}
-		return lineCount == n+1 && headers.hasKind(n, gitExtendedHeaderBinaryFiles) ||
-			lineCount > n+1 && headers.hasKind(n, gitExtendedHeaderBinaryPatch)
+	// Consume Git's header groups in order. Leave separators in Extended so
+	// printing preserves the blank lines between commits.
+	rest := headers[1:]
+	for len(rest) > 0 && isBlankHeader(rest[len(rest)-1].raw) {
+		rest = rest[:len(rest)-1]
 	}
-	hasModePair := headers.hasPairAt(1, gitModeHeaderPair)
+	isNewFile := rest.hasKind(0, gitExtendedHeaderNewFileMode)
+	isDeletedFile := rest.hasKind(0, gitExtendedHeaderDeletedFileMode)
+	metadataOnly := false
+	if isNewFile || isDeletedFile {
+		rest = rest[1:]
+	} else if rest.hasPairAt(0, gitModeHeaderPair) {
+		metadataOnly = true
+		rest = rest[2:]
+	}
 
-	isCopy := headers.hasPairAt(2, gitCopyHeaderPair) && endsAfter(4) ||
-		hasModePair && headers.hasPairAt(4, gitCopyHeaderPair) && endsAfter(6)
+	var from, to string
+	if rest.hasKind(0, gitExtendedHeaderSimilarity) {
+		if !rest.hasPairAt(1, gitRenameHeaderPair) && !rest.hasPairAt(1, gitCopyHeaderPair) {
+			return false
+		}
+		from = strings.TrimSuffix(rest[1].value(), "\r")
+		to = strings.TrimSuffix(rest[2].value(), "\r")
+		metadataOnly = true
+		rest = rest[3:]
+	} else if rest.hasKind(0, gitExtendedHeaderDissimilarity) {
+		metadataOnly = false
+		rest = rest[1:]
+	}
 
-	isRename := headers.hasPairAt(2, gitRenameHeaderPair) && endsAfter(4) ||
-		hasModePair && headers.hasPairAt(4, gitRenameHeaderPair) && endsAfter(6)
-
-	isDeletedFile := (lineCount == 3 || lineCount == 4 && headers.hasKind(3, gitExtendedHeaderBinaryFiles) || lineCount > 4 && headers.hasKind(3, gitExtendedHeaderBinaryPatch)) &&
-		headers.hasKind(1, gitExtendedHeaderDeletedFileMode)
-
-	isNewFile := (lineCount == 3 || lineCount == 4 && headers.hasKind(3, gitExtendedHeaderBinaryFiles) || lineCount > 4 && headers.hasKind(3, gitExtendedHeaderBinaryPatch)) &&
-		headers.hasKind(1, gitExtendedHeaderNewFileMode)
-
-	isModeChange := hasModePair && endsAfter(3)
-
-	isBinaryPatch := lineCount == 3 && headers.hasKind(2, gitExtendedHeaderBinaryFiles) || lineCount > 3 && headers.hasKind(2, gitExtendedHeaderBinaryPatch)
-
-	if !isModeChange && !isCopy && !isRename && !isBinaryPatch && !isNewFile && !isDeletedFile {
+	if rest.hasKind(0, gitExtendedHeaderIndex) {
+		// Only an empty addition or deletion can end at the index line.
+		metadataOnly = isNewFile || isDeletedFile
+		rest = rest[1:]
+	}
+	if len(rest) == 0 {
+		if !metadataOnly {
+			return false
+		}
+	} else if !rest.hasBinaryChange() {
 		return false
 	}
 
@@ -566,48 +571,13 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 	}
 
 	// For ambiguous 'diff --git' lines, try to reconstruct filenames using extended headers.
-	if success && (isCopy || isRename) && fd.OrigName == "" && fd.NewName == "" {
-		diffArgs := strings.TrimSuffix(headers[0].value(), "\r")
-
-		// With --no-prefix, the from/to names already match the entire
-		// argument list. Check this before assuming a two-byte prefix.
-		pair := gitRenameHeaderPair
-		if isCopy {
-			pair = gitCopyHeaderPair
-		}
-		if from, to, ok := headers.pairIndices(pair); ok {
-			orig := strings.TrimSuffix(headers[from].value(), "\r")
-			next := strings.TrimSuffix(headers[to].value(), "\r")
-			if diffArgs == orig+" "+next {
-				fd.OrigName, fd.NewName = orig, next
-				return true
-			}
-		}
-
-		tryReconstruct := func(header gitExtendedHeader, whichFile int, result *string) {
-			rawFilename := header.value()
-			rawFilename = strings.TrimSuffix(rawFilename, "\r")
-
-			// extract the filename prefix (e.g. "a/") from the 'diff --git' line.
-			var prefixLetterIndex int
-			if whichFile == 1 {
-				prefixLetterIndex = 0
-			} else if whichFile == 2 {
-				prefixLetterIndex = len(diffArgs) - len(rawFilename) - 2
-			}
-			if prefixLetterIndex < 0 || diffArgs[prefixLetterIndex+1] != '/' {
-				return
-			}
-
-			*result = diffArgs[prefixLetterIndex:prefixLetterIndex+2] + rawFilename
-		}
-
-		for _, header := range headers {
-			switch header.kind {
-			case gitExtendedHeaderCopyFrom, gitExtendedHeaderRenameFrom:
-				tryReconstruct(header, 1, &fd.OrigName)
-			case gitExtendedHeaderCopyTo, gitExtendedHeaderRenameTo:
-				tryReconstruct(header, 2, &fd.NewName)
+	if success && from != "" && fd.OrigName == "" && fd.NewName == "" {
+		args := strings.TrimSuffix(headers[0].value(), "\r")
+		if args == from+" "+to {
+			fd.OrigName, fd.NewName = from, to
+		} else if prefix, paths, ok := strings.Cut(args, "/"); ok {
+			if next, ok := strings.CutPrefix(paths, from+" "); ok && strings.HasSuffix(next, "/"+to) {
+				fd.OrigName, fd.NewName = prefix+"/"+from, next
 			}
 		}
 	}
