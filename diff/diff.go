@@ -79,10 +79,12 @@ func (d *FileDiff) Stat() Stat {
 // Stat computes the number of lines added/changed/deleted in this
 // hunk.
 func (h *Hunk) Stat() Stat {
-	lines := bytes.Split(h.Body, []byte{'\n'})
+	body := h.Body
 	var last byte
 	st := Stat{}
-	for _, line := range lines {
+	for len(body) > 0 {
+		var line []byte
+		line, body, _ = bytes.Cut(body, []byte{'\n'})
 		if len(line) == 0 {
 			last = 0
 			continue

@@ -36,42 +36,25 @@ func main() {
 	}
 	defer diffFile.Close()
 
-	r := diff.NewMultiFileDiffReader(diffFile)
+	r := diff.NewMultiFileDiffReaderOptions(diffFile, diff.ParseOptions{KeepCR: true})
 	for i := 0; ; i++ {
-		report := (*fileIdx == -1) || i == *fileIdx // true if -i==-1 or if this is the i'th file
-
-		label := fmt.Sprintf("file(%d)", i)
 		fdiff, err := r.ReadFile()
-		if fdiff != nil {
-			label = fmt.Sprintf("orig(%s) new(%s)", fdiff.OrigName, fdiff.NewName)
-		}
 		if err == io.EOF {
 			break
 		}
+		if *fileIdx >= 0 && i != *fileIdx {
+			continue
+		}
 		if err != nil {
-			if report {
-				log.Fatalf("err read %s: %s", label, err)
-			} else {
-				continue
-			}
+			log.Fatalf("err read file(%d): %s", i, err)
 		}
-
-		if report {
-			log.Printf("ok read: %s", label)
+		label := fmt.Sprintf("orig(%s) new(%s)", fdiff.OrigName, fdiff.NewName)
+		log.Printf("ok read: %s", label)
+		if err := diff.WriteFileDiff(os.Stdout, fdiff); err != nil {
+			log.Fatalf("err print %s: %s", label, err)
 		}
-
-		out, err := diff.PrintFileDiff(fdiff)
-		if err != nil {
-			if report {
-				log.Fatalf("err print %s: %s", label, err)
-			} else {
-				continue
-			}
-		}
-		if report {
-			if _, err := os.Stdout.Write(out); err != nil {
-				log.Fatal(err)
-			}
+		if *fileIdx >= 0 {
+			break
 		}
 	}
 }
