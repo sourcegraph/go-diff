@@ -1,7 +1,6 @@
 package diff
 
 import (
-	"bufio"
 	"io"
 	"reflect"
 	"strings"
@@ -48,10 +47,10 @@ index 0000000..3be2928`,
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			in := bufio.NewReader(strings.NewReader(test.input))
+			in := newLineReaderOptions(strings.NewReader(test.input), ParseOptions{})
 			out := []string{}
 			for {
-				l, err := readLine(in, false)
+				l, err := in.readLine()
 				if err == io.EOF {
 					break
 				}
@@ -75,7 +74,7 @@ index 0000000..3be2928
 
 `
 
-	in := newLineReader(strings.NewReader(input))
+	in := newLineReaderOptions(strings.NewReader(input), ParseOptions{})
 	out := []string{}
 	for i := 0; i < 4; i++ {
 		l, err := in.readLine()
@@ -94,8 +93,8 @@ index 0000000..3be2928
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.cachedNextLineErr != io.EOF {
-		t.Fatalf("lineReader has wrong cachedNextLineErr: %s", in.cachedNextLineErr)
+	if _, err := in.peek(0); err != io.EOF {
+		t.Fatalf("expected EOF after final line: %v", err)
 	}
 	_, err = in.readLine()
 	if err != io.EOF {
@@ -108,7 +107,7 @@ func TestLineReader_NextLine(t *testing.T) {
 bbbrest of line
 ccc rest of line`
 
-	in := newLineReader(strings.NewReader(input))
+	in := newLineReaderOptions(strings.NewReader(input), ParseOptions{})
 
 	type assertion struct {
 		prefix string
@@ -179,7 +178,7 @@ ccc rest of line`
 
 	for _, tc := range testsPerReadLine {
 		for _, assert := range tc.nextLine {
-			got, err := in.nextLineStartsWith(assert.prefix)
+			got, err := in.hasPrefix(0, assert.prefix)
 			if err != nil {
 				t.Fatalf("nextLineStartsWith returned unexpected error: %s", err)
 			}
@@ -190,7 +189,7 @@ ccc rest of line`
 		}
 
 		for _, assert := range tc.nextNextLine {
-			got, err := in.nextNextLineStartsWith(assert.prefix)
+			got, err := in.hasPrefix(1, assert.prefix)
 			if err != nil {
 				t.Fatalf("nextLineStartsWith returned unexpected error: %s", err)
 			}
@@ -210,9 +209,9 @@ ccc rest of line`
 
 func TestReadLine_KeepCR(t *testing.T) {
 	input := "line1\r\nline2\r\n"
-	in := bufio.NewReader(strings.NewReader(input))
+	in := newLineReaderOptions(strings.NewReader(input), ParseOptions{KeepCR: true})
 
-	l, err := readLine(in, true)
+	l, err := in.readLine()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +219,7 @@ func TestReadLine_KeepCR(t *testing.T) {
 		t.Errorf("expected line1\\r, got %q", string(l))
 	}
 
-	l, err = readLine(in, true)
+	l, err = in.readLine()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestParseMultiFileDiffHunkLinesResemblingFileHeaders(t *testing.T) {
@@ -150,6 +151,37 @@ func TestParseFileDiff_ShortAmbiguousDiffGitArgs(t *testing.T) {
 	}
 	if fileDiff.OrigName != "" || fileDiff.NewName != "/dev/null" {
 		t.Errorf("ParseFileDiff: expected empty original name and /dev/null new name, got %q and %q", fileDiff.OrigName, fileDiff.NewName)
+	}
+}
+
+func TestMetadataPatchSignature(t *testing.T) {
+	const patch = "diff --git a/f b/f\nold mode 100644\nnew mode 100755\n"
+	r := NewMultiFileDiffReader(strings.NewReader(patch + "-- \n2.55.0\n"))
+	fd, err := r.ReadFile()
+	if err != nil || fd.OrigName != "a/f" || fd.NewName != "b/f" {
+		t.Fatalf("mode change: %+v, %v", fd, err)
+	}
+	if got, err := PrintFileDiff(fd); err != nil || string(got) != patch {
+		t.Fatalf("printed %q, %v", got, err)
+	}
+	if _, tail, err := r.ReadFileWithTrailingContent(); err != io.EOF || tail != "-- \n2.55.0" {
+		t.Fatalf("trailing content %q, %v", tail, err)
+	}
+}
+
+func TestMultiFileErrorPosition(t *testing.T) {
+	const input = "--- a/f\r\n+++ b/f\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n--- a/g\r\n+++ b/g\r\n@@ broken"
+	_, err := ParseMultiFileDiff([]byte(input))
+	if pe, ok := err.(*ParseError); !ok || pe.Line != 8 || pe.Offset != int64(len(input)) {
+		t.Fatalf("expected error at line 8, offset %d, got %v", len(input), err)
+	}
+}
+
+func TestHunkLookaheadError(t *testing.T) {
+	const input = "@@ -1 +1 @@\n-a\n+b\n--- a/g\n+++ b/g\n"
+	r := NewHunksReader(io.MultiReader(strings.NewReader(input), iotest.ErrReader(io.ErrUnexpectedEOF)))
+	if _, err := r.ReadHunk(); err != io.ErrUnexpectedEOF {
+		t.Fatalf("lookahead error: %v", err)
 	}
 }
 
