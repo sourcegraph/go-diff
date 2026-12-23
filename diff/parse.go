@@ -524,10 +524,14 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 	// endsAfter reports whether the first n headers are followed by nothing, or
 	// only by a binary change, with or without an index line before it.
 	endsAfter := func(n int) bool {
-		return lineCount == n ||
-			lineCount == n+1 && headers.hasKind(n, gitExtendedHeaderBinaryFiles) ||
-			lineCount == n+2 && headers.hasKind(n+1, gitExtendedHeaderBinaryFiles) ||
-			lineCount > n+2 && headers.hasKind(n+1, gitExtendedHeaderBinaryPatch)
+		if lineCount == n {
+			return true
+		}
+		if headers.hasKind(n, gitExtendedHeaderIndex) {
+			n++
+		}
+		return lineCount == n+1 && headers.hasKind(n, gitExtendedHeaderBinaryFiles) ||
+			lineCount > n+1 && headers.hasKind(n, gitExtendedHeaderBinaryPatch)
 	}
 	hasModePair := headers.hasPairAt(1, gitModeHeaderPair)
 
@@ -563,7 +567,7 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 
 	// For ambiguous 'diff --git' lines, try to reconstruct filenames using extended headers.
 	if success && (isCopy || isRename) && fd.OrigName == "" && fd.NewName == "" {
-		diffArgs := headers[0].value()
+		diffArgs := strings.TrimSuffix(headers[0].value(), "\r")
 
 		// With --no-prefix, the from/to names already match the entire
 		// argument list. Check this before assuming a two-byte prefix.
@@ -574,7 +578,7 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 		if from, to, ok := headers.pairIndices(pair); ok {
 			orig := strings.TrimSuffix(headers[from].value(), "\r")
 			next := strings.TrimSuffix(headers[to].value(), "\r")
-			if strings.TrimSuffix(diffArgs, "\r") == orig+" "+next {
+			if diffArgs == orig+" "+next {
 				fd.OrigName, fd.NewName = orig, next
 				return true
 			}

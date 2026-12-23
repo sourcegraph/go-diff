@@ -20,10 +20,8 @@ func TestParseFileDiffPreservesCRLFGitExtendedHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Keep the existing edge behavior: with KeepCR, reconstruction
-	// finds the first ambiguous path but not the second.
-	if fd.OrigName != "a/old name" || fd.NewName != "" {
-		t.Errorf("got names %q -> %q, want %q -> empty", fd.OrigName, fd.NewName, "a/old name")
+	if fd.OrigName != "a/old name" || fd.NewName != "b/new name" {
+		t.Errorf("got names %q -> %q", fd.OrigName, fd.NewName)
 	}
 	if !reflect.DeepEqual(fd.Extended, wantExtended) {
 		t.Errorf("extended headers changed:\nwant: %q\n got: %q", wantExtended, fd.Extended)
@@ -40,6 +38,7 @@ func TestHandleEmptyRejectsMalformedGitExtendedHeaders(t *testing.T) {
 		{name: "reversed mode pair", extended: []string{"diff --git a/f b/f", "new mode 100755", "old mode 100644"}},
 		{name: "copy prefixes missing spaces", extended: []string{"diff --git a/f b/g", "similarity index 100%", "copy from", "copy to"}},
 		{name: "unknown extra header", extended: []string{"diff --git a/f b/f", "old mode 100644", "new mode 100755", "x-header value"}},
+		{name: "unknown instead of index", extended: []string{"diff --git a/f b/f", "old mode 100644", "new mode 100755", "unknown", "Binary files a/f and b/f differ"}},
 	}
 
 	for _, test := range tests {
