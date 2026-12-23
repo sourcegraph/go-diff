@@ -226,12 +226,30 @@ func reverseIndexHeader(header gitExtendedHeader) string {
 // ReverseMultiFileDiff reverses a series of FileDiffs.
 func ReverseMultiFileDiff(fds []*FileDiff) ([]*FileDiff, error) {
 	var reverse []*FileDiff
-	for _, fd := range fds {
+	for i, fd := range fds {
 		r, err := ReverseFileDiff(fd)
 		if err != nil {
 			return nil, err
 		}
 		reverse = append(reverse, r)
+		// Git represents a type change as a deletion and creation with the
+		// same diff --git header. In either direction, remove the old type first.
+		if i == 0 || fd.OrigName != "/dev/null" || fds[i-1].NewName != "/dev/null" || len(fd.Extended) == 0 {
+			continue
+		}
+		for j, line := range fds[i-1].Extended {
+			if !strings.HasPrefix(line, gitExtendedHeaderDiff) {
+				continue
+			}
+			if line == fd.Extended[0] {
+				// Keep any commit preamble before the first patch.
+				prev := reverse[i-1]
+				r.Extended = append(prev.Extended[:j:j], r.Extended...)
+				prev.Extended = prev.Extended[j:]
+				reverse[i-1], reverse[i] = r, prev
+			}
+			break
+		}
 	}
 	return reverse, nil
 }

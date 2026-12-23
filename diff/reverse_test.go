@@ -9,6 +9,22 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+func TestReverseFileTypeChange(t *testing.T) {
+	input := []byte("diff --git a/f b/f\ndeleted file mode 100644\n--- a/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n" +
+		"diff --git a/f b/f\nnew file mode 120000\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+t\n\\ No newline at end of file\n")
+	files, err := ParseMultiFileDiff(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, err := ReverseMultiFileDiff(files)
+	if err != nil || len(rev) != 2 {
+		t.Fatalf("reverse: %v, %v", rev, err)
+	}
+	if rev[0].NewName != "/dev/null" || rev[0].OrigName != "b/f" || rev[1].NewName != "a/f" {
+		t.Fatalf("expected symlink removal before file creation, got %+v then %+v", rev[0], rev[1])
+	}
+}
+
 func TestReverseHunks(t *testing.T) {
 	tests := []struct {
 		inputFile string
