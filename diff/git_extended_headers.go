@@ -88,6 +88,16 @@ func (h gitExtendedHeaders) hasPairAt(index int, pair gitExtendedHeaderPair) boo
 	return h.hasKind(index, pair.from) && h.hasKind(index+1, pair.to)
 }
 
+func (h gitExtendedHeaders) pathChange() (from, to string) {
+	for i := range h {
+		if h.hasPairAt(i, gitRenameHeaderPair) || h.hasPairAt(i, gitCopyHeaderPair) {
+			return unquoteFileName(strings.TrimSuffix(h[i].value(), "\r")),
+				unquoteFileName(strings.TrimSuffix(h[i+1].value(), "\r"))
+		}
+	}
+	return "", ""
+}
+
 func (h gitExtendedHeaders) hasBinaryChange() bool {
 	return len(h) == 1 && h.hasKind(0, gitExtendedHeaderBinaryFiles) ||
 		len(h) > 1 && h.hasKind(0, gitExtendedHeaderBinaryPatch)

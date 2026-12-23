@@ -48,7 +48,7 @@ func reverseExtendedHeaders(headers []string, origName, newName string) ([]strin
 	}
 	result := append([]string(nil), headers...)
 	reversed := result[len(headers)-len(parsed):]
-	reversed[0] = reverseDiffGitHeader(reversed[0], origName, newName)
+	reversed[0] = reverseDiffGitHeader(parsed, origName, newName)
 	for i, header := range parsed {
 		switch header.kind {
 		case gitExtendedHeaderNewFileMode:
@@ -141,61 +141,18 @@ func isBlankHeader(line string) bool {
 }
 
 // reverseDiffGitHeader swaps the two path arguments while preserving their
-// original quoting. The parsed filenames are used only to reject malformed or
-// ambiguous input; names recovered from other headers can disambiguate Git's
-// unquoted paths containing spaces.
-func reverseDiffGitHeader(header, origName, newName string) string {
-	const prefix = gitExtendedHeaderDiff
-	args := header[len(prefix):]
+// original quoting and line ending.
+func reverseDiffGitHeader(headers gitExtendedHeaders, origName, newName string) string {
+	args := headers[0].value()
+	first, second, valid := splitDiffGitArgs(args, headers, origName, newName)
+	if !valid || first.name == "" || second.name == "" {
+		return headers[0].raw
+	}
 	lineEnding := ""
 	if strings.HasSuffix(args, "\r") {
-		args = strings.TrimSuffix(args, "\r")
 		lineEnding = "\r"
 	}
-
-	first, second, valid := parseDiffGitArgs(args)
-	if !valid {
-		return header
-	}
-
-	var rawFirst, rawSecond string
-	switch {
-	case first != "" && second != "":
-		var ok bool
-		rawFirst, rawSecond, ok = splitDiffGitArgs(args, first, second)
-		if !ok {
-			return header
-		}
-	case origName != "" && newName != "" && args == origName+" "+newName:
-		rawFirst, rawSecond = origName, newName
-	default:
-		return header
-	}
-
-	return prefix + rawSecond + " " + rawFirst + lineEnding
-}
-
-// splitDiffGitArgs locates the raw argument boundary after parseDiffGitArgs has
-// validated and decoded both paths.
-func splitDiffGitArgs(args, first, second string) (string, string, bool) {
-	if args[0] == '"' {
-		_, remainder, err := readQuotedFilename(args)
-		if err != nil || len(remainder) < 2 || remainder[0] != ' ' {
-			return "", "", false
-		}
-		return args[:len(args)-len(remainder)], remainder[1:], true
-	}
-	if args[len(args)-1] == '"' {
-		i := strings.IndexByte(args, '"')
-		if i < 2 || args[i-1] != ' ' {
-			return "", "", false
-		}
-		return args[:i-1], args[i:], true
-	}
-	if args != first+" "+second {
-		return "", "", false
-	}
-	return first, second, true
+	return gitExtendedHeaderDiff + second.raw + " " + first.raw + lineEnding
 }
 
 // swapHeaderValues exchanges the values of the first "from" header and the

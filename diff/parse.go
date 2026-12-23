@@ -292,7 +292,7 @@ func (r *FileDiffReader) ReadFileHeaders() (origName, newName string, origTimest
 // returned as they are.
 func unquoteFileName(name string) string {
 	if strings.HasPrefix(name, `"`) {
-		if unquoted, err := strconv.Unquote(name); err == nil {
+		if unquoted, rest, err := readQuotedFilename(name); err == nil && rest == "" {
 			return unquoted
 		}
 	}
@@ -412,101 +412,32 @@ func readQuotedFilename(text string) (value string, remainder string, err error)
 		return "", "", fmt.Errorf(`string must start with a '"': %s`, text)
 	}
 
-	// The end quote is the first quote NOT preceeded by an uneven number of backslashes.
-	numberOfBackslashes := 0
-	for i, c := range text {
-		if c == '"' && i > 0 && numberOfBackslashes%2 == 0 {
-			value, err = strconv.Unquote(text[:i+1])
-			remainder = text[i+1:]
-			return
-		} else if c == '\\' {
-			numberOfBackslashes++
-		} else {
-			numberOfBackslashes = 0
-		}
-	}
-	return "", "", fmt.Errorf(`end of string found while searching for '"': %s`, text)
-}
-
-// parseDiffGitArgs extracts the two filenames from a 'diff --git' line.
-// Returns false on syntax error, true if syntax is valid. Even with a
-// valid syntax, it may be impossible to extract filenames; if so, the
-// function returns ("", "", true).
-func parseDiffGitArgs(diffArgs string) (string, string, bool) {
-	diffArgs = strings.TrimSuffix(diffArgs, "\r")
-	length := len(diffArgs)
-	if length < 3 {
-		return "", "", false
-	}
-
-	if diffArgs[0] != '"' && diffArgs[length-1] != '"' {
-		// Both filenames are unquoted.
-		firstSpace := strings.IndexByte(diffArgs, ' ')
-		if firstSpace <= 0 || firstSpace == length-1 {
-			return "", "", false
-		}
-
-		secondSpace := strings.IndexByte(diffArgs[firstSpace+1:], ' ')
-		if secondSpace == -1 {
-			if diffArgs[firstSpace+1] == '"' {
-				// The second filename begins with '"', but doesn't end with one.
-				return "", "", false
+	// Git paths are byte strings. Decode only escapes: strconv.Unquote would
+	// replace literal invalid UTF-8 emitted with core.quotePath=false.
+	var name strings.Builder
+	for text = text[1:]; len(text) > 0; {
+		switch text[0] {
+		case '"':
+			return name.String(), text[1:], nil
+		case '\n':
+			return "", "", strconv.ErrSyntax
+		case '\\':
+			c, multibyte, rest, err := strconv.UnquoteChar(text, '"')
+			if err != nil {
+				return "", "", err
 			}
-			return diffArgs[:firstSpace], diffArgs[firstSpace+1:], true
-		}
-
-		// One or both filenames contain a space, but the names are
-		// unquoted. Here, the 'diff --git' syntax is ambiguous, and
-		// we have to obtain the filenames elsewhere (e.g. from the
-		// hunk headers or extended headers). HOWEVER, if the file
-		// is newly created and empty, there IS no other place to
-		// find the filename. In this case, the two filenames are
-		// identical (except for the leading 'a/' prefix), and we have
-		// to handle that case here.
-		first := diffArgs[:length/2]
-		second := diffArgs[length/2+1:]
-
-		// If the two strings could be equal, based on length, proceed.
-		if length%2 == 1 && diffArgs[length/2] == ' ' {
-			// Allow custom prefixes such as old/ and new/ as well as --no-prefix.
-			_, orig, hasOrig := strings.Cut(first, "/")
-			_, next, hasNext := strings.Cut(second, "/")
-			if first == second || hasOrig && hasNext && orig == next {
-				return first, second, true
+			if multibyte {
+				name.WriteRune(c)
+			} else {
+				name.WriteByte(byte(c))
 			}
+			text = rest
+		default:
+			name.WriteByte(text[0])
+			text = text[1:]
 		}
-
-		// The syntax is (unfortunately) valid, but we could not extract
-		// the filenames.
-		return "", "", true
 	}
-
-	if diffArgs[0] == '"' {
-		first, remainder, err := readQuotedFilename(diffArgs)
-		if err != nil || len(remainder) < 2 || remainder[0] != ' ' {
-			return "", "", false
-		}
-		if remainder[1] == '"' {
-			second, remainder, err := readQuotedFilename(remainder[1:])
-			if remainder != "" || err != nil {
-				return "", "", false
-			}
-			return first, second, true
-		}
-		return first, remainder[1:], true
-	}
-
-	// In this case, second argument MUST be quoted (or it's a syntax error)
-	i := strings.IndexByte(diffArgs, '"')
-	if i == -1 || i+2 >= length || diffArgs[i-1] != ' ' {
-		return "", "", false
-	}
-
-	second, remainder, err := readQuotedFilename(diffArgs[i:])
-	if remainder != "" || err != nil {
-		return "", "", false
-	}
-	return diffArgs[:i-1], second, true
+	return "", "", strconv.ErrSyntax
 }
 
 // handleEmpty detects when FileDiff was an empty diff and will not have any hunks
@@ -533,13 +464,10 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 		rest = rest[2:]
 	}
 
-	var from, to string
 	if rest.hasKind(0, gitExtendedHeaderSimilarity) {
 		if !rest.hasPairAt(1, gitRenameHeaderPair) && !rest.hasPairAt(1, gitCopyHeaderPair) {
 			return false
 		}
-		from = strings.TrimSuffix(rest[1].value(), "\r")
-		to = strings.TrimSuffix(rest[2].value(), "\r")
 		metadataOnly = true
 		rest = rest[3:]
 	} else if rest.hasKind(0, gitExtendedHeaderDissimilarity) {
@@ -560,8 +488,11 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 		return false
 	}
 
-	var success bool
-	fd.OrigName, fd.NewName, success = parseDiffGitArgs(headers[0].value())
+	first, second, valid := splitDiffGitArgs(headers[0].value(), headers, "", "")
+	if !valid {
+		return false
+	}
+	fd.OrigName, fd.NewName = first.name, second.name
 	if isNewFile {
 		fd.OrigName = "/dev/null"
 	}
@@ -569,19 +500,7 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 	if isDeletedFile {
 		fd.NewName = "/dev/null"
 	}
-
-	// For ambiguous 'diff --git' lines, try to reconstruct filenames using extended headers.
-	if success && from != "" && fd.OrigName == "" && fd.NewName == "" {
-		args := strings.TrimSuffix(headers[0].value(), "\r")
-		if args == from+" "+to {
-			fd.OrigName, fd.NewName = from, to
-		} else if prefix, paths, ok := strings.Cut(args, "/"); ok {
-			if next, ok := strings.CutPrefix(paths, from+" "); ok && strings.HasSuffix(next, "/"+to) {
-				fd.OrigName, fd.NewName = prefix+"/"+from, next
-			}
-		}
-	}
-	return success
+	return true
 }
 
 var (

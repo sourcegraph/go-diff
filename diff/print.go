@@ -93,9 +93,13 @@ func (p *printer) fileDiff(d *FileDiff) error {
 		}
 	}
 
-	// FileDiff is added/deleted file
-	// No further hunks printing needed
+	// Unresolved Git paths aren't POSIX "Only in" messages.
 	if d.NewName == "" {
+		for _, line := range d.Extended {
+			if strings.HasPrefix(line, gitExtendedHeaderDiff) {
+				return nil
+			}
+		}
 		_, err := fmt.Fprintf(p.w, onlyInMessage, filepath.Dir(d.OrigName), filepath.Base(d.OrigName))
 		return err
 	}
