@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -223,7 +223,7 @@ func (r *FileDiffReader) ReadFileHeaders() (origName, newName string, origTimest
 	}
 	if only, source, filename := parseOnlyInMessage(line); only {
 		r.reader.consume()
-		return filepath.Join(string(source), string(filename)), "", nil, nil, nil
+		return path.Join(string(source), string(filename)), "", nil, nil, nil
 	}
 	origName, origTimestamp, err = r.readOneFileHeader([]byte("--- "))
 	if err != nil {

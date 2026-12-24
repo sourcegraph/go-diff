@@ -1,7 +1,6 @@
 package diff
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -54,9 +53,7 @@ func TestParseOnlyIn_KeepCR(t *testing.T) {
 	}
 
 	fd := fds[0]
-	// The path should be /tmp/file (or \tmp\file on windows, but filepath.Join is used)
-	// Actually, the code uses filepath.Join(string(source), string(filename))
-	wantOrigName := filepath.Join("/tmp", "file")
+	wantOrigName := "/tmp/file"
 	if fd.OrigName != wantOrigName {
 		t.Errorf("expected OrigName %q, got %q", wantOrigName, fd.OrigName)
 	}
