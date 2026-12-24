@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -100,7 +100,7 @@ func (p *printer) fileDiff(d *FileDiff) error {
 				return nil
 			}
 		}
-		_, err := fmt.Fprintf(p.w, onlyInMessage, filepath.Dir(d.OrigName), filepath.Base(d.OrigName))
+		_, err := fmt.Fprintf(p.w, onlyInMessage, path.Dir(d.OrigName), path.Base(d.OrigName))
 		return err
 	}
 
