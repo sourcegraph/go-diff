@@ -57,6 +57,8 @@ func reverseExtendedHeaders(headers []string, origName, newName string) ([]strin
 			reversed[i] = gitExtendedHeaderNewFileMode + header.value()
 		case gitExtendedHeaderIndex:
 			reversed[i] = reverseIndexHeader(header)
+		case gitExtendedHeaderBinaryFiles:
+			reversed[i] = reverseBinaryFilesHeader(parsed, i, origName, newName)
 		case gitExtendedHeaderCopyFrom, gitExtendedHeaderCopyTo:
 			return nil, ErrCannotReverseCopy
 		}
@@ -178,6 +180,32 @@ func reverseIndexHeader(header gitExtendedHeader) string {
 		return prefix + newHash[:i] + ".." + oldHash + newHash[i:]
 	}
 	return prefix + newHash + ".." + oldHash
+}
+
+// reverseBinaryFilesHeader swaps the two paths in a "Binary files <old> and <new>
+// differ" header. Paths may contain " and ", so it only splits at /dev/null or
+// where the paths of the diff --git header do.
+func reverseBinaryFilesHeader(headers gitExtendedHeaders, i int, origName, newName string) string {
+	value := headers[i].value()
+	paths, ok := strings.CutSuffix(strings.TrimSuffix(value, "\r"), " differ")
+	if !ok {
+		return headers[i].raw
+	}
+	ending := value[len(paths):]
+
+	var from, to string
+	if name, ok := strings.CutPrefix(paths, "/dev/null and "); ok {
+		from, to = "/dev/null", name
+	} else if name, ok := strings.CutSuffix(paths, " and /dev/null"); ok {
+		from, to = name, "/dev/null"
+	} else {
+		first, second, valid := splitDiffGitArgs(headers[0].value(), headers, origName, newName)
+		if !valid || paths != first.raw+" and "+second.raw {
+			return headers[i].raw
+		}
+		from, to = first.raw, second.raw
+	}
+	return gitExtendedHeaderBinaryFiles + to + " and " + from + ending
 }
 
 // ReverseMultiFileDiff reverses a series of FileDiffs.

@@ -182,6 +182,97 @@ func TestReverseFileDiffGitBinarySemantics(t *testing.T) {
 	}
 }
 
+// Without --binary, Git only names the two files.
+func TestReverseFileDiffGitBinaryFiles(t *testing.T) {
+	tests := []struct {
+		name    string
+		forward string
+		reverse string
+		crlf    bool
+	}{
+		{
+			name: "addition",
+			forward: "diff --git a/add.png b/add.png\n" +
+				"new file mode 100644\n" +
+				"index 0000000..aa31671\n" +
+				"Binary files /dev/null and b/add.png differ\n",
+			reverse: "diff --git b/add.png a/add.png\n" +
+				"deleted file mode 100644\n" +
+				"index aa31671..0000000\n" +
+				"Binary files b/add.png and /dev/null differ\n",
+		},
+		{
+			name: "deletion",
+			forward: "diff --git a/del.png b/del.png\n" +
+				"deleted file mode 100644\n" +
+				"index 52ac090..0000000\n" +
+				"Binary files a/del.png and /dev/null differ\n",
+			reverse: "diff --git b/del.png a/del.png\n" +
+				"new file mode 100644\n" +
+				"index 0000000..52ac090\n" +
+				"Binary files /dev/null and a/del.png differ\n",
+		},
+		{
+			name: "modification",
+			forward: "diff --git a/mod.png b/mod.png\n" +
+				"index bdc955b..549c577 100644\n" +
+				"Binary files a/mod.png and b/mod.png differ\n",
+			reverse: "diff --git b/mod.png a/mod.png\n" +
+				"index 549c577..bdc955b 100644\n" +
+				"Binary files b/mod.png and a/mod.png differ\n",
+		},
+		{
+			name: "rename",
+			forward: "diff --git a/old.bin b/new.bin\n" +
+				"similarity index 99%\n" +
+				"rename from old.bin\n" +
+				"rename to new.bin\n" +
+				"index 55bcf91..f3fd750 100644\n" +
+				"Binary files a/old.bin and b/new.bin differ\n",
+			reverse: "diff --git b/new.bin a/old.bin\n" +
+				"similarity index 99%\n" +
+				"rename from new.bin\n" +
+				"rename to old.bin\n" +
+				"index f3fd750..55bcf91 100644\n" +
+				"Binary files b/new.bin and a/old.bin differ\n",
+		},
+		{
+			name: "path with spaces",
+			forward: "diff --git a/sp ace and.png b/sp ace and.png\n" +
+				"index a903574..bc5e4f5 100644\n" +
+				"Binary files a/sp ace and.png and b/sp ace and.png differ\n",
+			reverse: "diff --git b/sp ace and.png a/sp ace and.png\n" +
+				"index bc5e4f5..a903574 100644\n" +
+				"Binary files b/sp ace and.png and a/sp ace and.png differ\n",
+		},
+		{
+			name: "quoted path",
+			forward: "diff --git \"a/\\303\\274.png\" \"b/\\303\\274.png\"\n" +
+				"index d6db588..acb8746 100644\n" +
+				"Binary files \"a/\\303\\274.png\" and \"b/\\303\\274.png\" differ\n",
+			reverse: "diff --git \"b/\\303\\274.png\" \"a/\\303\\274.png\"\n" +
+				"index acb8746..d6db588 100644\n" +
+				"Binary files \"b/\\303\\274.png\" and \"a/\\303\\274.png\" differ\n",
+		},
+		{
+			name: "CRLF",
+			forward: "diff --git a/mod.png b/mod.png\n" +
+				"index bdc955b..549c577 100644\n" +
+				"Binary files a/mod.png and b/mod.png differ\n",
+			reverse: "diff --git b/mod.png a/mod.png\n" +
+				"index 549c577..bdc955b 100644\n" +
+				"Binary files b/mod.png and a/mod.png differ\n",
+			crlf: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assertGitReverse(t, test.forward, test.reverse, test.crlf)
+		})
+	}
+}
+
 func TestReverseFileDiffRejectsGitCopy(t *testing.T) {
 	forward := "diff --git a/source.txt b/copied.txt\n" +
 		"similarity index 100%\n" +
