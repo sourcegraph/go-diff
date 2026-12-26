@@ -227,3 +227,29 @@ func TestReadLine_KeepCR(t *testing.T) {
 		t.Errorf("expected line2\\r, got %q", string(l))
 	}
 }
+
+func TestParseSkipsUTF8BOM(t *testing.T) {
+	const body = "--- a\t2009-10-11 15:12:20.000000000 -0700\n+++ b\t2009-10-11 15:12:30.000000000 -0700\n@@ -1,2 +1,2 @@\n-x\n+y\n z\n"
+	for _, in := range []string{body, "diff --git a/a b/b\nindex 1..2 100644\n" + body} {
+		want, err := ParseMultiFileDiff([]byte(in))
+		if err != nil || len(want) != 1 {
+			t.Fatalf("without BOM: got %d files, err %v", len(want), err)
+		}
+		got, err := ParseMultiFileDiff([]byte("\xef\xbb\xbf" + in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("BOM-prefixed diff parsed differently:\n got %+v\nwant %+v", got, want)
+		}
+		fd, err := ParseFileDiff([]byte("\xef\xbb\xbf" + in))
+		if err != nil || fd.NewName != want[0].NewName {
+			t.Errorf("ParseFileDiff with BOM: %+v, %v", fd, err)
+		}
+	}
+
+	hunks, err := ParseHunks([]byte("\xef\xbb\xbf@@ -1 +1 @@\n-x\n+y\n"))
+	if err != nil || len(hunks) != 1 || string(hunks[0].Body) != "-x\n+y\n" {
+		t.Errorf("ParseHunks with BOM: %+v, %v", hunks, err)
+	}
+}
