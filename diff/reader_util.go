@@ -10,8 +10,19 @@ import (
 var ErrLineReaderUninitialized = errors.New("line reader not initialized")
 
 func newLineReaderOptions(r io.Reader, opts ParseOptions) *lineReader {
-	return &lineReader{reader: bufio.NewReader(r), keepCR: opts.KeepCR}
+	br := bufio.NewReader(r)
+	lr := &lineReader{reader: br, keepCR: opts.KeepCR}
+	// Editors and shells on Windows commonly prefix text files with a UTF-8
+	// byte order mark. It is not part of the first line; left in place it
+	// hides the first "--- " or "diff --git" header from the parser.
+	if b, _ := br.Peek(len(utf8BOM)); bytes.Equal(b, utf8BOM) {
+		br.Discard(len(utf8BOM))
+		lr.offset = int64(len(utf8BOM))
+	}
+	return lr
 }
+
+var utf8BOM = []byte("\xef\xbb\xbf")
 
 // All parser layers share the same cursor. At most three lines are needed to
 // distinguish a ---/+++/@@ file boundary from changed lines inside a hunk.
