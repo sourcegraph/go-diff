@@ -169,6 +169,24 @@ func TestInvalidNoNewlineMarker(t *testing.T) {
 	}
 }
 
+func TestTranslatedNoNewlineMarker(t *testing.T) {
+	const patch = "--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n"
+	translated := strings.ReplaceAll(patch, "No newline at end of file", "Kein Zeilenumbruch am Dateiende.")
+	fd, err := ParseFileDiff([]byte(translated))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := string(fd.Hunks[0].Body); body != "-a\n+b" {
+		t.Errorf("unexpected body %q", body)
+	}
+	if got, err := PrintFileDiff(fd); err != nil || string(got) != patch {
+		t.Errorf("printed %q, %v", got, err)
+	}
+	if _, err := ReverseFileDiff(fd); err != nil {
+		t.Errorf("reverse: %v", err)
+	}
+}
+
 func TestMetadataPatchSignature(t *testing.T) {
 	const patch = "diff --git a/f b/f\nold mode 100644\nnew mode 100755\n"
 	r := NewMultiFileDiffReader(strings.NewReader(patch + "-- \n2.55.0\n"))

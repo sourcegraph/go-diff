@@ -560,7 +560,7 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 				return r.hunk, &ParseError{r.reader.line + 1, r.reader.offset, &ErrBadHunkLine{Line: line}}
 			}
 			r.reader.consume()
-			if bytes.Equal(bytes.TrimSuffix(line, []byte("\r")), []byte(noNewlineMessage)) {
+			if isNoNewlineMessage(line) {
 				switch lastPrefix {
 				case '-':
 					// Keep the separator between the old and new lines.
@@ -606,6 +606,12 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 }
 
 const noNewlineMessage = `\ No newline at end of file`
+
+// isNoNewlineMessage reports whether line is a no-newline marker. GNU diff
+// translates the text after the backslash, so only the prefix is fixed.
+func isNoNewlineMessage(line []byte) bool {
+	return bytes.HasPrefix(line, []byte(`\ `))
+}
 
 // linePrefixes is the set of all characters a valid line in a diff
 // hunk can start with. '\' can appear in diffs when no newline is
