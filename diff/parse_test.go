@@ -297,3 +297,26 @@ func TestBlankLineAfterCompletedHunkKeepsParsing(t *testing.T) {
 		})
 	}
 }
+
+func TestParseMultiFileDiffHeaderText(t *testing.T) {
+	for _, tc := range []struct{ name, orig, new string }{
+		{"svn", "(revision 10)", "(working copy)"},
+		{"hg", "Thu Jan 01 00:00:00 1970 +0000", "Fri Dec 25 10:00:00 2026 +0100"},
+		{"custom label", "old", "new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "--- foo.c\t" + tc.orig + "\n+++ foo.c\t" + tc.new + "\n@@ -1 +1 @@\n-a\n+b\n"
+			files, err := ParseMultiFileDiff([]byte(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 1 || len(files[0].Hunks) != 1 {
+				t.Fatalf("got %+v, want one file with one hunk", files)
+			}
+			f := files[0]
+			if f.OrigName != "foo.c" || f.NewName != "foo.c" || f.OrigTime != nil || f.NewTime != nil {
+				t.Errorf("got %q %v, %q %v, want foo.c without timestamps", f.OrigName, f.OrigTime, f.NewName, f.NewTime)
+			}
+		})
+	}
+}

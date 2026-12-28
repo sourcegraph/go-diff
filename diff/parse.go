@@ -276,21 +276,17 @@ func (r *FileDiffReader) readOneFileHeader(prefix []byte) (filename string, time
 		filename = strings.Trim(filename, " \r")
 	}
 	if tsText != "" {
-		var ts time.Time
-		// Timestamp is optional, but this header has it.
-		ts, err = time.Parse(diffTimeParseLayout, tsText)
+		ts, err := time.Parse(diffTimeParseLayout, tsText)
 		if err != nil {
-			var err1 error
-			ts, err1 = time.Parse(diffTimeParseWithoutTZLayout, tsText)
-			if err1 != nil {
-				return "", nil, err
-			}
-			err = nil
+			ts, err = time.Parse(diffTimeParseWithoutTZLayout, tsText)
 		}
-		timestamp = &ts
+		// Other text may follow the name, such as "(revision 10)" from svn.
+		if err == nil {
+			timestamp = &ts
+		}
 	}
 
-	return filename, timestamp, err
+	return filename, timestamp, nil
 }
 
 // OverflowError is returned when we have overflowed into the start
