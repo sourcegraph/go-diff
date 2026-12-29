@@ -325,8 +325,19 @@ func (r *FileDiffReader) ReadExtendedHeaders() ([]string, error) {
 			return xheaders, OverflowError(line)
 		}
 		sawGitDiff = sawGitDiff || isGitDiff
-		if only, _, _ := parseOnlyInMessage(line); only || bytes.HasPrefix(line, []byte("--- ")) {
+		if only, _, _ := parseOnlyInMessage(line); only {
 			return xheaders, nil
+		}
+		if bytes.HasPrefix(line, []byte("--- ")) {
+			// Text before a diff can start like a file header. For example,
+			// "--- FAIL: TestX" in the commit message of a format-patch email.
+			isFileHeader, err := r.reader.hasPrefix(1, "+++ ")
+			if err != nil {
+				return xheaders, err
+			}
+			if sawGitDiff || isFileHeader {
+				return xheaders, nil
+			}
 		}
 
 		r.reader.consume()
