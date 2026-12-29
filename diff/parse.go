@@ -405,8 +405,9 @@ func handleEmpty(fd *FileDiff) (wasEmpty bool) {
 	}
 
 	if rest.hasKind(0, gitExtendedHeaderIndex) {
-		// Only an empty addition or deletion can end at the index line.
-		metadataOnly = isNewFile || isDeletedFile
+		// On its own, an index line announces a content change. After a mode
+		// change, rename or copy, options like -w can hide that change.
+		metadataOnly = metadataOnly || isNewFile || isDeletedFile
 		rest = rest[1:]
 	}
 	if len(rest) == 0 {
