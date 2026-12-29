@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"fmt"
 	"io"
 	"reflect"
 	"strings"
@@ -181,6 +182,112 @@ func TestMetadataPatchSignature(t *testing.T) {
 	}
 	if _, tail, err := r.ReadFileWithTrailingContent(); err != io.EOF || tail != "-- \n2.55.0" {
 		t.Fatalf("trailing content %q, %v", tail, err)
+	}
+}
+
+func TestTextAfterFileWithoutHunks(t *testing.T) {
+	const (
+		index  = "index e69de29..4b825dc 100644\n"
+		mode   = "old mode 100644\nnew mode 100755\n"
+		rename = "similarity index 100%\nrename from f\nrename to g\n"
+		next   = "diff --git a/z b/z\n" + index + "--- a/z\n+++ b/z\n@@ -1,1 +1,1 @@\n-a\n+b\n"
+	)
+	files := []struct {
+		name, patch, origName, newName string
+	}{
+		{"rename", "diff --git a/f b/g\n" + rename, "a/f", "b/g"},
+		{"copy", "diff --git a/f b/g\nsimilarity index 100%\ncopy from f\ncopy to g\n", "a/f", "b/g"},
+		{"mode change", "diff --git a/f b/f\n" + mode, "a/f", "b/f"},
+		{"rename with mode change", "diff --git a/f b/g\n" + mode + rename, "a/f", "b/g"},
+		{"empty new file", "diff --git a/f b/f\nnew file mode 100644\nindex 0000000..e69de29\n", "/dev/null", "b/f"},
+		{"empty deleted file", "diff --git a/f b/f\ndeleted file mode 100644\nindex e69de29..0000000\n", "a/f", "/dev/null"},
+		{"binary", "diff --git a/f b/f\n" + index + "Binary files a/f and b/f differ\n", "a/f", "b/f"},
+		{"binary with mode change", "diff --git a/f b/f\n" + mode + "index 123..456\nBinary files a/f and b/f differ\n", "a/f", "b/f"},
+	}
+	texts := []struct {
+		name, text string
+	}{
+		{"format-patch", "From 1234567 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] edit\n\n---\n z | 2 +-\n\n"},
+		{"oneline", "1234567 edit\n"},
+	}
+	for _, file := range files {
+		for _, text := range texts {
+			for _, end := range []string{"\n", "\r\n"} {
+				t.Run(fmt.Sprintf("%s/%s/%q", file.name, text.name, end), func(t *testing.T) {
+					crlf := strings.NewReplacer("\n", end)
+					// The blank line between commits stays with the first file.
+					first := crlf.Replace(file.patch + "\n")
+					preamble := crlf.Replace(text.text)
+					input := first + first + preamble + first + preamble + crlf.Replace(next) + first + preamble
+					want := []struct{ origName, newName, extended string }{
+						{file.origName, file.newName, first},
+						{file.origName, file.newName, first},
+						{file.origName, file.newName, preamble + first},
+						{"a/z", "b/z", preamble + crlf.Replace("diff --git a/z b/z\n"+index)},
+						{file.origName, file.newName, first},
+					}
+
+					r := NewMultiFileDiffReaderOptions(strings.NewReader(input), ParseOptions{KeepCR: true})
+					var printed []byte
+					for i, w := range want {
+						fd, err := r.ReadFile()
+						if err != nil {
+							t.Fatalf("file %d: %v", i, err)
+						}
+						if fd.OrigName != w.origName || fd.NewName != w.newName {
+							t.Errorf("file %d: got names %q -> %q, want %q -> %q", i, fd.OrigName, fd.NewName, w.origName, w.newName)
+						}
+						if got := strings.Join(fd.Extended, "\n") + "\n"; got != w.extended {
+							t.Errorf("file %d: got extended headers %q, want %q", i, got, w.extended)
+						}
+						out, err := PrintFileDiff(fd)
+						if err != nil {
+							t.Fatal(err)
+						}
+						printed = append(printed, out...)
+					}
+					fd, trailing, err := r.ReadFileWithTrailingContent()
+					if fd != nil || err != io.EOF || trailing+"\n" != preamble {
+						t.Errorf("got file %+v, trailing content %q, error %v", fd, trailing, err)
+					}
+					// File and hunk header lines are always printed with "\n".
+					toLF := strings.NewReplacer("\r\n", "\n")
+					if got, want := toLF.Replace(string(printed)+trailing+"\n"), toLF.Replace(input); got != want {
+						t.Errorf("printed %q, want %q", got, want)
+					}
+
+					fds, err := ParseMultiFileDiff([]byte(input))
+					if err != nil || len(fds) != len(want) {
+						t.Errorf("ParseMultiFileDiff: got %d files, error %v, want %d files", len(fds), err, len(want))
+					}
+				})
+			}
+		}
+	}
+}
+
+// Text after a binary patch can't be told from its body, and text after
+// incomplete headers doesn't make them a file.
+func TestTextAfterOtherGitHeaders(t *testing.T) {
+	const text = "1234567 edit\n"
+	for _, test := range []struct {
+		name, patch, origName, newName string
+	}{
+		{"binary patch", "diff --git a/f b/f\nindex 123..456 100644\nGIT binary patch\nliteral 1\nIcmZPo000310RR91\n\nliteral 0\nHcmV?d00001\n\n", "a/f", "b/f"},
+		{"incomplete", "diff --git a/f b/f\nold mode 100644\n", "", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fds, err := ParseMultiFileDiff([]byte(test.patch + text + "diff --git a/z b/z\nold mode 100644\nnew mode 100755\n"))
+			if err != nil || len(fds) != 2 {
+				t.Fatalf("got %d files, error %v", len(fds), err)
+			}
+			if fds[0].OrigName != test.origName || fds[0].NewName != test.newName {
+				t.Errorf("got names %q -> %q, want %q -> %q", fds[0].OrigName, fds[0].NewName, test.origName, test.newName)
+			}
+			if got := strings.Join(fds[0].Extended, "\n") + "\n"; got != test.patch+text {
+				t.Errorf("got extended headers %q, want %q", got, test.patch+text)
+			}
+		})
 	}
 }
 

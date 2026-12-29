@@ -59,14 +59,18 @@ func parseGitExtendedHeaders(raw []string) (gitExtendedHeaders, bool) {
 	headers := make(gitExtendedHeaders, len(raw))
 	for i, line := range raw {
 		headers[i].raw = line
-		for _, kind := range knownGitExtendedHeaderKinds {
-			if strings.HasPrefix(line, kind) {
-				headers[i].kind = kind
-				break
-			}
-		}
+		headers[i].kind = gitExtendedHeaderKind(line)
 	}
 	return headers, true
+}
+
+func gitExtendedHeaderKind(line string) string {
+	for _, kind := range knownGitExtendedHeaderKinds {
+		if strings.HasPrefix(line, kind) {
+			return kind
+		}
+	}
+	return ""
 }
 
 type gitExtendedHeaderPair struct {

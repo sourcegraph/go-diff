@@ -307,6 +307,7 @@ func (e OverflowError) Error() string {
 func (r *FileDiffReader) ReadExtendedHeaders() ([]string, error) {
 	var xheaders []string
 	sawGitDiff := false
+	inGitHeaders := false
 	for {
 		line, err := r.reader.peek(0)
 		if err == io.EOF {
@@ -319,12 +320,22 @@ func (r *FileDiffReader) ReadExtendedHeaders() ([]string, error) {
 		if sawGitDiff && (isGitDiff || bytes.HasPrefix(line, []byte("commit "))) {
 			return xheaders, OverflowError(line)
 		}
-		// Leave the format-patch footer for ReadFileWithTrailingContent, but
+		// The first line that can't belong to the git headers, such as the next
+		// commit's message, ends a file without hunks.
+		endsGitHeaders := false
+		if inGitHeaders && !bytes.HasPrefix(line, []byte("--- ")) {
+			kind := gitExtendedHeaderKind(string(line))
+			endsGitHeaders = kind == "" && !isBlankHeader(string(line))
+			// The body of a binary patch has no headers to recognize.
+			inGitHeaders = !endsGitHeaders && kind != gitExtendedHeaderBinaryPatch
+		}
+		// Leave that line, or the format-patch footer, for the next read, but
 		// don't turn an incomplete header block into a file just because it ends.
-		if sawGitDiff && isSignature(line) && handleEmpty(&FileDiff{Extended: xheaders}) {
+		if sawGitDiff && (endsGitHeaders || isSignature(line)) && handleEmpty(&FileDiff{Extended: xheaders}) {
 			return xheaders, OverflowError(line)
 		}
 		sawGitDiff = sawGitDiff || isGitDiff
+		inGitHeaders = inGitHeaders || isGitDiff
 		if only, _, _ := parseOnlyInMessage(line); only || bytes.HasPrefix(line, []byte("--- ")) {
 			return xheaders, nil
 		}
