@@ -184,6 +184,31 @@ func TestMetadataPatchSignature(t *testing.T) {
 	}
 }
 
+func TestIgnoredContentChange(t *testing.T) {
+	// Output of git diff -w -M --find-copies-harder after reindenting every file.
+	const patch = "diff --git a/m.sh b/m.sh\n" +
+		"old mode 100644\nnew mode 100755\nindex aab9b22..bc20c4a\n" +
+		"diff --git a/old.go b/new.go\n" +
+		"similarity index 83%\nrename from old.go\nrename to new.go\nindex aab9b22..bc20c4a 100644\n" +
+		"diff --git a/a.go b/copy.go\n" +
+		"similarity index 83%\ncopy from a.go\ncopy to copy.go\nindex aab9b22..bc20c4a 100644\n"
+	fds, err := ParseMultiFileDiff([]byte(patch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names [][2]string
+	for _, fd := range fds {
+		names = append(names, [2]string{fd.OrigName, fd.NewName})
+	}
+	want := [][2]string{{"a/m.sh", "b/m.sh"}, {"a/old.go", "b/new.go"}, {"a/a.go", "b/copy.go"}}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("names = %q, want %q", names, want)
+	}
+	if got, err := PrintMultiFileDiff(fds); err != nil || string(got) != patch {
+		t.Errorf("printed %q, %v", got, err)
+	}
+}
+
 func TestMultiFileErrorPosition(t *testing.T) {
 	const input = "--- a/f\r\n+++ b/f\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n--- a/g\r\n+++ b/g\r\n@@ broken"
 	_, err := ParseMultiFileDiff([]byte(input))
