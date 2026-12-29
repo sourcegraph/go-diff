@@ -224,6 +224,45 @@ func TestFormatPatchSignature(t *testing.T) {
 	}
 }
 
+func TestFormatPatchMessageResemblingFileHeader(t *testing.T) {
+	const message = "From 1111111 Mon Sep 17 00:00:00 2001\n" +
+		"Subject: [PATCH] Fix flaky test\n\n" +
+		"--- FAIL: TestExample (0.00s)\n" +
+		"    example_test.go:12: got 1, want 2\n" +
+		"---\n" +
+		" f | 2 +-\n\n"
+	const change = "diff --git a/f b/f\n" +
+		"index 7898192..6178079 100644\n" +
+		"--- a/f\n" +
+		"+++ b/f\n" +
+		"@@ -1 +1 @@\n" +
+		"-a\n" +
+		"+b\n"
+	const signature = "-- \n2.56.1\n\n"
+
+	// The second message follows the signature of the first patch.
+	fds, err := ParseMultiFileDiff([]byte(strings.Repeat(message+change+signature, 2)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fds) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(fds))
+	}
+	for _, fd := range fds {
+		if fd.OrigName != "a/f" || fd.NewName != "b/f" || fd.Stat() != (Stat{Changed: 1}) {
+			t.Errorf("unexpected file %+v", fd)
+		}
+	}
+
+	r := NewMultiFileDiffReader(strings.NewReader(change + signature + message))
+	if _, err := r.ReadFile(); err != nil {
+		t.Fatal(err)
+	}
+	if _, tail, err := r.ReadFileWithTrailingContent(); err != io.EOF || tail+"\n" != signature+message {
+		t.Fatalf("trailing content %q, %v", tail, err)
+	}
+}
+
 func TestBlankLineAfterCompletedHunk(t *testing.T) {
 	for _, end := range []string{"\n", "\r\n"} {
 		input := "commit 2222222" + end +
