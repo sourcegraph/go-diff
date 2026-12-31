@@ -281,9 +281,10 @@ func reverseHunk(forward *Hunk) (*Hunk, error) {
 func extractContextLines(from *[]byte) []contextLine {
 	var lines []contextLine
 	for len(*from) > 0 {
-		if (*from)[0] == '\n' {
-			lines = append(lines, contextLine{body: []byte{'\n'}, bare: true})
-			*from = (*from)[1:]
+		if (*from)[0] == '\n' || bytes.HasPrefix(*from, []byte("\r\n")) {
+			end := bytes.IndexByte(*from, '\n') + 1
+			lines = append(lines, contextLine{body: (*from)[:end], bare: true})
+			*from = (*from)[end:]
 			continue
 		}
 		if (*from)[0] != ' ' {
