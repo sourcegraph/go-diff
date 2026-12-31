@@ -297,3 +297,45 @@ func TestBlankLineAfterCompletedHunkKeepsParsing(t *testing.T) {
 		})
 	}
 }
+
+func TestBlankContextKeepCR(t *testing.T) {
+	// A blank context line without its leading space still counts toward
+	// both ranges. A blank separator between complete hunks does not.
+	const body = "-one\r\n+ONE\r\n\r\n-two\r\n+TWO\r\n"
+	const input = "--- a/f\r\n+++ b/f\r\n@@ -1,3 +1,3 @@\r\n" + body +
+		"\r\n@@ -7 +7 @@\r\n-three\r\n+THREE\r\n"
+	files, err := ParseMultiFileDiffOptions([]byte(input), ParseOptions{KeepCR: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("got %d files, want 1", len(files))
+	}
+	if len(files[0].Hunks) != 2 {
+		t.Fatalf("got %d hunks, want 2", len(files[0].Hunks))
+	}
+	if got := string(files[0].Hunks[0].Body); got != body {
+		t.Fatalf("got %q, want %q", got, body)
+	}
+	if got := files[0].Hunks[1].StartPosition; got != 8 {
+		t.Errorf("second hunk starts at %d, want 8", got)
+	}
+	reverse, err := ReverseFileDiff(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(reverse.Hunks[0].Body), "-ONE\r\n+one\r\n\r\n-TWO\r\n+two\r\n"; got != want {
+		t.Errorf("reversed body = %q, want %q", got, want)
+	}
+}
+
+func TestKeepCRMixedBlankLinesAfterShortRanges(t *testing.T) {
+	const body = "-a\r\n+b\r\n\r\n\n c\r\n"
+	hunks, err := ParseHunksOptions([]byte("@@ -1 +1 @@\r\n"+body), ParseOptions{KeepCR: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(hunks[0].Body); got != body {
+		t.Errorf("got %q, want %q", got, body)
+	}
+}

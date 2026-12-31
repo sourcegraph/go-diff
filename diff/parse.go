@@ -511,7 +511,7 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 	r.hunk = nil
 	var lastPrefix byte
 	var origLinesRead, newLinesRead int32
-	var blankLines int // read after both ranges were complete
+	var blankLines []byte // read after both ranges were complete
 	for {
 		line, err := r.reader.peek(0)
 		if err == io.EOF && r.hunk != nil {
@@ -552,12 +552,16 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 				return r.hunk, nil
 			}
 			complete := origLinesRead >= r.hunk.OrigLines && newLinesRead >= r.hunk.NewLines
-			boundary, err := r.atFileBoundary(line, complete)
-			if err != nil {
-				return r.hunk, err
-			}
-			if boundary {
-				return r.hunk, &ParseError{r.reader.line + 1, r.reader.offset, &ErrBadHunkLine{Line: line}}
+			// KeepCR leaves a carriage return on otherwise blank lines.
+			blank := len(line) == 0 || len(line) == 1 && line[0] == '\r'
+			if !blank {
+				boundary, err := r.atFileBoundary(line, complete)
+				if err != nil {
+					return r.hunk, err
+				}
+				if boundary {
+					return r.hunk, &ParseError{r.reader.line + 1, r.reader.offset, &ErrBadHunkLine{Line: line}}
+				}
 			}
 			r.reader.consume()
 			if bytes.Equal(bytes.TrimSuffix(line, []byte("\r")), []byte(noNewlineMessage)) {
@@ -575,17 +579,19 @@ func (r *HunksReader) ReadHunk() (*Hunk, error) {
 			}
 
 			lastPrefix = 0
-			if len(line) > 0 {
+			if !blank {
 				lastPrefix = line[0]
 			}
 			// A blank line after both ranges are complete can be the separator
 			// between commits in git log -p. Keep it only if more of the hunk follows.
-			if complete && len(line) == 0 {
-				blankLines++
+			if complete && blank {
+				blankLines = append(blankLines, line...)
+				blankLines = append(blankLines, '\n')
 				continue
 			}
-			for ; blankLines > 0; blankLines-- {
-				r.hunk.Body = append(r.hunk.Body, '\n')
+			if len(blankLines) > 0 {
+				r.hunk.Body = append(r.hunk.Body, blankLines...)
+				blankLines = blankLines[:0]
 			}
 
 			// An empty line may be context whose leading space was stripped.
